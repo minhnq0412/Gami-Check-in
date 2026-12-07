@@ -1,0 +1,615 @@
+{
+  "info": {
+    "name": "Gami Check-in Service",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "API điểm danh hàng ngày nhận Lotus+.\n\nThứ tự chạy: Register, Login (token tự lưu vào biến collection), sau đó gọi các API còn lại.\nMọi lỗi trả về dạng {timestamp, status, code, message, path, errors}.\n\nRate limit: mọi response /api/** có X-RateLimit-Limit và X-RateLimit-Remaining. Vượt giới hạn trả 429 TOO_MANY_REQUESTS kèm Retry-After (giây). Lỗi database tạm thời sau khi đã retry hết trả 503 SERVICE_UNAVAILABLE kèm Retry-After."
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "username",
+      "value": "daniel.craig"
+    },
+    {
+      "key": "password",
+      "value": "Secret123"
+    },
+    {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "refreshToken",
+      "value": ""
+    },
+    {
+      "key": "adminAccessToken",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Auth",
+      "item": [
+        {
+          "name": "Register (API tạo người dùng)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Tạo người dùng. username 4-50 ký tự [a-zA-Z0-9._], không phân biệt hoa thường. Mật khẩu 8-72 ký tự, có chữ thường, chữ hoa và số.\n\n201: profile. 409 USERNAME_TAKEN. 400 VALIDATION_FAILED.\n\nRate limit: 5 request / 10 phút / IP.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\",\n  \"fullName\": \"Daniel Craig\",\n  \"avatarUrl\": \"https://example.com/avatar.png\"\n}"
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Trả về access token (JWT HS256, 15 phút) và refresh token (opaque, 14 ngày).\n\n401 INVALID_CREDENTIALS. 429 ACCOUNT_TEMPORARILY_LOCKED (sai 5 lần, khóa 15 phút).\n\nRate limit: 10 request / phút / IP.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}"
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const b = pm.response.json();",
+                  "  pm.collectionVariables.set(\"accessToken\", b.accessToken);",
+                  "  pm.collectionVariables.set(\"refreshToken\", b.refreshToken);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ]
+            },
+            "description": "Rotation: token cũ bị thu hồi, trả cặp token mới. Dùng lại token đã rotate sẽ thu hồi toàn bộ chuỗi token của phiên đăng nhập đó (401).\n\nRate limit: 20 request / phút / IP.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const b = pm.response.json();",
+                  "  pm.collectionVariables.set(\"accessToken\", b.accessToken);",
+                  "  pm.collectionVariables.set(\"refreshToken\", b.refreshToken);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Đưa access token hiện tại vào blacklist Redis tới khi hết hạn và thu hồi refresh token. 204.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. User",
+      "item": [
+        {
+          "name": "Get profile",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "me"
+              ]
+            },
+            "description": "Profile và số dư Lotus+. Đọc qua cache 2 tầng (Caffeine 10s, Redis 10 phút), bị xóa ngay khi số dư đổi.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Check-in",
+      "item": [
+        {
+          "name": "Trạng thái điểm danh tháng này",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/checkins/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "checkins",
+                "status"
+              ]
+            },
+            "description": "todayStatus: AVAILABLE (hiện nút Điểm danh), CHECKED_IN (nút Đã điểm danh, disable), OUT_OF_WINDOW (hiện windowLabel), MONTHLY_LIMIT_REACHED.\n\nrewards: 7 mốc thưởng, mỗi mốc CHECKED (kèm checkedInDate) / NEXT / LOCKED.\ncalendar: mọi ngày trong tháng với cờ checkedIn.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Điểm danh",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/checkins",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "checkins"
+              ]
+            },
+            "description": "201: điểm được cộng và số dư mới.\n\n409 ALREADY_CHECKED_IN. 409 CHECKIN_IN_PROGRESS. 422 OUT_OF_CHECKIN_WINDOW (ngoài 9h-11h, 19h-21h giờ Việt Nam). 422 MONTHLY_LIMIT_REACHED (đã đủ 7 ngày trong tháng).\n\nRate limit: 5 request / 10 giây / user.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Leaderboard tháng",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/checkins/leaderboard?month=2026-12&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "checkins",
+                "leaderboard"
+              ],
+              "query": [
+                {
+                  "key": "month",
+                  "value": "2026-12"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Xếp hạng theo điểm điểm danh trong tháng, cập nhật bất đồng bộ qua outbox và Redis Stream (trễ khoảng 1-2 giây).",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Points",
+      "item": [
+        {
+          "name": "Lịch sử điểm (phân trang)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/points/history?page=0&size=20&type=CHECKIN",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "points",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "type",
+                  "value": "CHECKIN"
+                }
+              ]
+            },
+            "description": "page bắt đầu từ 0, size 1-100. type tùy chọn: CHECKIN, DEDUCT (bỏ trống để lấy tất cả). Sắp xếp mới nhất trước. Trả về content, page, size, totalElements, totalPages, first, last, hasNext, hasPrevious.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Trừ điểm",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/points/deduct",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "points",
+                "deduct"
+              ]
+            },
+            "description": "Header Idempotency-Key bắt buộc (8-64 ký tự [A-Za-z0-9_-]). Gửi lại cùng key trả về giao dịch cũ (200, replayed=true), không trừ thêm. Lần đầu trả 201.\n\n422 INSUFFICIENT_POINTS. 409 IDEMPOTENCY_KEY_REUSED (cùng key, khác số điểm). 400 MISSING_IDEMPOTENCY_KEY.\n\nRate limit: 20 request / phút / user.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 5,\n  \"reason\": \"Đổi voucher\"\n}"
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Admin (CMS)",
+      "item": [
+        {
+          "name": "Admin login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Tài khoản admin được tạo lúc khởi động từ biến môi trường ADMIN_USERNAME / ADMIN_PASSWORD.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"Admin@12345\"\n}"
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) { pm.collectionVariables.set(\"adminAccessToken\", pm.response.json().accessToken); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Xem cấu hình thưởng",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/checkin-rewards",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "checkin-rewards"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Cập nhật cấu hình thưởng",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/checkin-rewards",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "checkin-rewards"
+              ]
+            },
+            "description": "Phải gửi đủ 7 ngày. Sau khi commit, cache L2 bị xóa và mọi instance nhận thông báo xóa L1 qua Redis pub/sub.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rewards\": [\n    {\n      \"dayIndex\": 1,\n      \"points\": 1\n    },\n    {\n      \"dayIndex\": 2,\n      \"points\": 2\n    },\n    {\n      \"dayIndex\": 3,\n      \"points\": 3\n    },\n    {\n      \"dayIndex\": 4,\n      \"points\": 5\n    },\n    {\n      \"dayIndex\": 5,\n      \"points\": 8\n    },\n    {\n      \"dayIndex\": 6,\n      \"points\": 13\n    },\n    {\n      \"dayIndex\": 7,\n      \"points\": 21\n    }\n  ]\n}"
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Outbox stats",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Số event theo trạng thái PENDING / PUBLISHED / FAILED và số message trong dead-letter stream.",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/outbox/stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "outbox",
+                "stats"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Requeue failed outbox events",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "description": "Đưa event FAILED (đã retry hết 10 lần) về PENDING để relay gửi lại.",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/outbox/retry-failed",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "outbox",
+                "retry-failed"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

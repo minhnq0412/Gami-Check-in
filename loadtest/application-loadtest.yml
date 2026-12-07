@@ -1,0 +1,18 @@
+# Used only for load tests. The k6 setup step registers its users through the API, hence the raised
+# register/login limits. Limits stay enabled (their Lua cost is measured) but high enough not to reject,
+# and check-in is open all day so the write path can be exercised at any hour.
+app:
+  checkin:
+    windows:
+      - "00:00-23:59"
+  rate-limit:
+    policies:
+      user-default: { capacity: 100000000, refill-tokens: 100000000, refill-period: 1s }
+      ip-default: { capacity: 100000000, refill-tokens: 100000000, refill-period: 1s }
+      register: { capacity: 100000000, refill-tokens: 100000000, refill-period: 1s }
+      login: { capacity: 100000000, refill-tokens: 100000000, refill-period: 1s }
+      checkin: { capacity: 100000000, refill-tokens: 100000000, refill-period: 1s }
+      deduct: { capacity: 100000000, refill-tokens: 100000000, refill-period: 1s }
+logging:
+  level:
+    root: WARN

@@ -1,0 +1,200 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  # Behind a load balancer set to "native" or "framework" so rate limits see the real client IP.
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
+  compression:
+    enabled: true
+    mime-types: application/json
+    min-response-size: 1024
+
+spring:
+  application:
+    name: gami-checkin-service
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5434/gami}
+    username: ${DB_USERNAME:gami}
+    password: ${DB_PASSWORD:gami}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+      minimum-idle: 5
+      connection-timeout: 3000
+      max-lifetime: 1800000
+      pool-name: gami-hikari
+      data-source-properties:
+        reWriteBatchedInserts: true
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 50
+          time_zone: UTC
+        order_inserts: true
+        order_updates: true
+        query:
+          in_clause_parameter_padding: true
+          fail_on_pagination_over_collection_fetch: true
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.yaml
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when_authorized
+  health:
+    circuitbreakers:
+      enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+app:
+  redis:
+    address: ${REDIS_ADDRESS:redis://localhost:6381}
+    password: ${REDIS_PASSWORD:}
+    database: 0
+    connection-pool-size: 64
+    connection-minimum-idle-size: 16
+    connect-timeout: 2s
+    timeout: 1s
+    retry-attempts: 2
+    retry-interval: 200ms
+
+  security:
+    jwt:
+      # Local-only default. Production must inject JWT_SECRET (base64, >= 32 bytes).
+      secret: ${JWT_SECRET:ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTAxMjM0NTY3ODk=}
+      issuer: gami-checkin-service
+      access-token-ttl: 15m
+      refresh-token-ttl: 14d
+    login-protection:
+      max-failures: 5
+      lock-duration: 15m
+    cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
+    revocation-check-fail-open: false
+    bootstrap-admin:
+      username: ${ADMIN_USERNAME:}
+      password: ${ADMIN_PASSWORD:}
+
+  checkin:
+    zone: Asia/Ho_Chi_Minh
+    windows:
+      - "09:00-11:00"
+      - "19:00-21:00"
+    max-days-per-month: 7
+    lock-wait: 2s
+    lock-lease: 10s
+
+  cache:
+    invalidation-topic: cache:invalidation
+    xfetch-beta: 1.0
+    lock-wait: 3s
+    lock-lease: 10s
+    delayed-double-delete: 500ms
+    specs:
+      user-profile:
+        l1-ttl: 10s
+        l1-max-size: 50000
+        l2-ttl: 10m
+        null-ttl: 30s
+      checkin-rewards:
+        l1-ttl: 1m
+        l1-max-size: 10
+        l2-ttl: 1h
+        null-ttl: 30s
+
+  outbox:
+    stream: stream:point-events
+    batch-size: 200
+    poll-interval: 1s
+    max-attempts: 10
+    base-backoff: 2s
+    retention: 7d
+    consumer-group: leaderboard
+    consumer-reclaim-idle: 30s
+    consumer-max-deliveries: 5
+    dead-letter-stream: stream:point-events:dlq
+
+  rate-limit:
+    enabled: true
+    default-authenticated-policy: user-default
+    default-anonymous-policy: ip-default
+    policies:
+      user-default:
+        capacity: 120
+        refill-tokens: 120
+        refill-period: 1m
+      ip-default:
+        capacity: 60
+        refill-tokens: 60
+        refill-period: 1m
+      register:
+        capacity: 5
+        refill-tokens: 5
+        refill-period: 10m
+      login:
+        capacity: 10
+        refill-tokens: 10
+        refill-period: 1m
+      refresh:
+        capacity: 20
+        refill-tokens: 20
+        refill-period: 1m
+      checkin:
+        capacity: 5
+        refill-tokens: 5
+        refill-period: 10s
+      deduct:
+        capacity: 20
+        refill-tokens: 20
+        refill-period: 1m
+
+resilience4j:
+  retry:
+    instances:
+      db:
+        max-attempts: 3
+        wait-duration: 50ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        enable-randomized-wait: true
+        randomized-wait-factor: 0.5
+        retry-exceptions:
+          - org.springframework.dao.TransientDataAccessException
+          - org.springframework.dao.DataAccessResourceFailureException
+          - org.springframework.transaction.CannotCreateTransactionException
+        ignore-exceptions:
+          - com.wiinvent.gami.common.BusinessException
+          - org.springframework.dao.DataIntegrityViolationException
+  circuitbreaker:
+    instances:
+      redis:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        # No slow-call threshold: lock waits (check-in, cache single-flight) are legitimately slow.
+        # A genuinely slow Redis surfaces as RedisTimeoutException after app.redis.timeout instead.
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 5
+        automatic-transition-from-open-to-half-open-enabled: true
+        record-exceptions:
+          - org.redisson.client.RedisException
+        register-health-indicator: true
